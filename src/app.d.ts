@@ -1,3 +1,4 @@
+/// <reference types="vite-plugin-pwa/client" />
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
 import type { SupabaseClient, Session } from '@supabase/supabase-js';
@@ -9,6 +10,7 @@ declare global {
 		interface Locals {
 			supabase: SupabaseClient<Database>;
 			session: Session | null;
+			userId: string | null;
 		}
 		// interface PageData {}
 		// interface PageState {}

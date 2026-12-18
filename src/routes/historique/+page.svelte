@@ -2,17 +2,17 @@
 	import { tick } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { sheet } from '$lib/stores/sheet';
+	import { monthStore } from '$lib/stores/month';
+	import { pendingExpenses, hiddenInboxIds, withPending } from '$lib/stores/pending';
 	import { eur } from '$lib/utils/currency';
 	import { dayLabel } from '$lib/utils/month';
 	import { tone, signed } from '$lib/utils/tone';
-	import type { MonthExpense } from '$lib/server/month';
+	import type { MonthExpense } from '$lib/month/snapshot';
 	import type { IconName } from '$lib/components/ui/Icon.svelte';
 
-	import { pendingExpenses, withPending } from '$lib/stores/pending';
-
-	let { data } = $props();
-	// Expenses being saved show at once
-	const m = $derived(withPending(data.month!, $pendingExpenses));
+	const m = $derived(
+		$monthStore ? withPending($monthStore, $pendingExpenses, $hiddenInboxIds) : null
+	);
 
 	// Category filter: null = every expense of the period
 	let selected = $state<string | null>(null);
@@ -21,6 +21,7 @@
 
 	// One chip per category spent in this period, biggest first — the filter doubles as a breakdown
 	const cats = $derived.by(() => {
+		if (!m) return [];
 		const byId: Record<
 			string,
 			{ id: string; name: string; icon: IconName; total: number; count: number }
@@ -39,15 +40,14 @@
 		return Object.values(byId).sort((a, b) => b.total - a.total);
 	});
 
-	// A filter whose last expense was deleted falls back to "Tout"
 	const active = $derived(cats.find((c) => c.id === selected) ?? null);
-	const envelope = $derived(active ? m.envelopes.find((e) => e.id === active.id) : undefined);
+	const envelope = $derived(active && m ? m.envelopes.find((e) => e.id === active.id) : undefined);
 	const visible = $derived(
-		active ? m.expenses.filter((e) => e.categoryId === active.id) : m.expenses
+		!m ? [] : active ? m.expenses.filter((e) => e.categoryId === active.id) : m.expenses
 	);
-	const total = $derived(active ? active.total : m.totals.spent);
+	const total = $derived(active ? active.total : (m?.totals.spent ?? 0));
 
-	// Group by day, newest first (the loader already sorts by date desc)
+	// Group by day, newest first
 	const days = $derived.by(() => {
 		const groups: { date: string; items: MonthExpense[]; total: number }[] = [];
 		for (const e of visible) {
@@ -75,89 +75,105 @@
 </svelte:head>
 
 <main class="screen" bind:this={screenEl}>
-	<div class="topbar">
-		<h1 class="title">Historique</h1>
-		<span class="eyebrow num">{eur(total)} ce mois</span>
+	{#if !m}
+		<div class="topbar">
+			<h1 class="title">Historique</h1>
+		</div>
+		<div class="sk-list">
+			<div class="skeleton sk-row"></div>
+			<div class="skeleton sk-row"></div>
+			<div class="skeleton sk-row"></div>
+		</div>
+	{:else}
+		<div class="topbar">
+			<h1 class="title">Historique</h1>
+			<span class="eyebrow num">{eur(total)} ce mois</span>
 
-		{#if cats.length > 1}
-			<div class="chips" role="radiogroup" aria-label="Filtrer par catégorie" bind:this={chipsEl}>
-				<button
-					type="button"
-					role="radio"
-					class="chip"
-					aria-checked={active === null}
-					onclick={() => pick(null)}>Tout</button
-				>
-				{#each cats as c (c.id)}
+			{#if cats.length > 1}
+				<div class="chips" role="radiogroup" aria-label="Filtrer par catégorie" bind:this={chipsEl}>
 					<button
 						type="button"
 						role="radio"
 						class="chip"
-						aria-checked={active?.id === c.id}
-						onclick={() => pick(c.id)}
+						aria-checked={active === null}
+						onclick={() => pick(null)}>Tout</button
 					>
-						<Icon name={c.icon} />
-						{c.name}
-						<span class="chip-amt num">{eur(c.total)}</span>
-					</button>
-				{/each}
-			</div>
-		{/if}
-	</div>
-
-	{#if active}
-		{@const budget = envelope?.budget ?? 0}
-		{@const spent = envelope?.spent ?? active.total}
-		{@const rem = budget - spent}
-		{@const tn = tone(spent, budget)}
-		{@const share = m.totals.spent > 0 ? Math.round((active.total / m.totals.spent) * 100) : 0}
-		<section class="focus">
-			<div class="focus-line">
-				<span class="num"
-					>{active.count} dépense{active.count > 1 ? 's' : ''} · {share} % du mois</span
-				>
-				{#if envelope}
-					<span class="num {tn}">{signed(rem, eur)} {rem < 0 ? 'dépassé' : 'reste'}</span>
-				{/if}
-			</div>
-			{#if envelope}
-				{@const w = budget > 0 ? Math.min(100, (spent / budget) * 100) : spent > 0 ? 100 : 0}
-				<span class="row-bar"><i class={tn} style="width:{w}%"></i></span>
-				<div class="focus-line sub">
-					<span class="num">{eur(spent)} sur {eur(budget)}</span>
-					<button
-						type="button"
-						class="focus-add"
-						onclick={() => sheet.open({ mode: 'add', envelopeId: active.id })}>Ajouter</button
-					>
+					{#each cats as c (c.id)}
+						<button
+							type="button"
+							role="radio"
+							class="chip"
+							aria-checked={active?.id === c.id}
+							onclick={() => pick(c.id)}
+						>
+							<Icon name={c.icon} />
+							{c.name}
+							<span class="chip-amt num">{eur(c.total)}</span>
+						</button>
+					{/each}
 				</div>
 			{/if}
-		</section>
-	{/if}
+		</div>
 
-	{#if days.length === 0}
-		<p class="empty">Aucune dépense ce mois-ci.</p>
-	{:else}
-		{#each days as day (day.date)}
-			<div class="day-h"><b>{dayLabel(day.date)}</b><span class="num">{eur(day.total)}</span></div>
-			<div class="list">
-				{#each day.items as e (e.id)}
-					<button
-						type="button"
-						class="row"
-						disabled={e.pending}
-						onclick={() => sheet.open({ mode: 'edit', expenseId: e.id })}
+		{#if active}
+			{@const budget = envelope?.budget ?? 0}
+			{@const spent = envelope?.spent ?? active.total}
+			{@const rem = budget - spent}
+			{@const tn = envelope?.pillar === 'extra' ? '' : tone(spent, budget)}
+			{@const share = m.totals.spent > 0 ? Math.round((active.total / m.totals.spent) * 100) : 0}
+			<section class="focus">
+				<div class="focus-line">
+					<span class="num"
+						>{active.count} dépense{active.count > 1 ? 's' : ''} · {share} % du mois</span
 					>
-						<span class="row-ico"><Icon name={e.icon} /></span>
-						<span class="row-main">
-							<span class="row-name">{e.categoryName}</span>
-							{#if e.note}<span class="row-sub">{e.note}</span>{/if}
-						</span>
-						<span class="row-end"><span class="row-amt num">−{eur(e.amount)}</span></span>
-					</button>
-				{/each}
-			</div>
-		{/each}
+					{#if envelope}
+						<span class="num {tn}">{signed(rem, eur)} {rem < 0 ? 'dépassé' : 'reste'}</span>
+					{/if}
+				</div>
+				{#if envelope}
+					{@const w = budget > 0 ? Math.min(100, (spent / budget) * 100) : spent > 0 ? 100 : 0}
+					<span class="row-bar"><i class={tn} style="width:{w}%"></i></span>
+					<div class="focus-line sub">
+						<span class="num">{eur(spent)} sur {eur(budget)}</span>
+						<button
+							type="button"
+							class="focus-add"
+							onclick={() => sheet.open({ mode: 'add', envelopeId: active.id })}>Ajouter</button
+						>
+					</div>
+				{/if}
+			</section>
+		{/if}
+
+		{#if days.length === 0}
+			<p class="empty">Aucune dépense ce mois-ci.</p>
+		{:else}
+			{#each days as day (day.date)}
+				<div class="day-h">
+					<b>{dayLabel(day.date)}</b><span class="num">{eur(day.total)}</span>
+				</div>
+				<div class="list">
+					{#each day.items as e (e.id)}
+						<button
+							type="button"
+							class="row"
+							disabled={e.pending}
+							onclick={() => sheet.open({ mode: 'edit', expenseId: e.id })}
+						>
+							<span class="row-ico"><Icon name={e.icon} /></span>
+							<span class="row-main">
+								<span class="row-name">
+									{e.categoryName}
+									{#if e.pillar === 'extra'}<span class="extra-tag">Extra</span>{/if}
+								</span>
+								{#if e.note}<span class="row-sub">{e.note}</span>{/if}
+							</span>
+							<span class="row-end"><span class="row-amt num">−{eur(e.amount)}</span></span>
+						</button>
+					{/each}
+				</div>
+			{/each}
+		{/if}
 	{/if}
 </main>
 
@@ -166,8 +182,18 @@
 		flex-wrap: wrap;
 		row-gap: 12px;
 	}
+	.extra-tag {
+		display: inline-block;
+		margin-left: 6px;
+		padding: 1px 6px;
+		border-radius: 999px;
+		background: var(--soft);
+		color: var(--muted);
+		font-size: 11px;
+		font-weight: 500;
+		vertical-align: 1px;
+	}
 
-	/* Horizontal chip rail, bleeding to the screen edges */
 	.chips {
 		flex: 0 0 calc(100% + 40px);
 		min-width: 0;
@@ -217,7 +243,6 @@
 		opacity: 0.6;
 	}
 
-	/* Envelope summary of the filtered category */
 	.focus {
 		padding: 8px 0 4px;
 		border-bottom: 1px solid var(--line);
@@ -248,5 +273,16 @@
 		color: var(--accent);
 		font-weight: 500;
 		padding: 4px 0 4px 12px;
+	}
+	.sk-list {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		margin-top: 16px;
+	}
+	.sk-row {
+		width: 100%;
+		height: 54px;
+		border-radius: 14px;
 	}
 </style>

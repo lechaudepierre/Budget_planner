@@ -11,6 +11,7 @@
 	const t = $derived(a.totals);
 	const gap = $derived(t.realSavings - t.plannedSavings);
 	const paidCount = $derived(a.fixed.filter((f) => f.actual > 0).length);
+	const paidSavingsCount = $derived(a.savingsTransfers.filter((f) => f.actual > 0).length);
 
 	const plus = (n: number) => (n > 0 ? '+' + eur(n) : signed(n, eur));
 </script>
@@ -55,6 +56,23 @@
 		<span>Écart</span><b class="num" class:saved={gap > 0} class:over={gap < 0}>{plus(gap)}</b>
 	</div>
 
+	{#if a.intention || a.reflection}
+		<div class="kakeibo-notes">
+			{#if a.intention}
+				<div class="kn-block">
+					<span class="kn-k">Intention du mois</span>
+					<p class="kn-v">« {a.intention} »</p>
+				</div>
+			{/if}
+			{#if a.reflection}
+				<div class="kn-block">
+					<span class="kn-k">Bilan Kakeibo</span>
+					<p class="kn-v">{a.reflection}</p>
+				</div>
+			{/if}
+		</div>
+	{/if}
+
 	<div class="section-h"><h2>Revenus</h2></div>
 	<div class="list">
 		<div class="row">
@@ -63,6 +81,19 @@
 			<span class="row-end"><span class="row-amt num">{eur(a.income)}</span></span>
 		</div>
 	</div>
+
+	{#if a.savingsTransfers.length > 0}
+		<div class="section-h">
+			<h2>Épargne virée</h2>
+			<span class="num">{paidSavingsCount} / {a.savingsTransfers.length} virés</span>
+		</div>
+		<div class="list">
+			{#each a.savingsTransfers as s (s.id)}
+				{@render paidRow(s, 'Non viré')}
+			{/each}
+		</div>
+		<div class="total-line"><span>Viré</span><b class="num">{eur(t.savingsTransfers)}</b></div>
+	{/if}
 
 	{#if a.fixed.length > 0}
 		<div class="section-h">
@@ -120,13 +151,35 @@
 
 	<p class="footer-note">
 		Épargne réelle = salaire − coûts fixes prélevés − dépenses exceptionnelles payées − ce qui a
-		vraiment été dépensé dans les enveloppes.
+		vraiment été dépensé dans les enveloppes (tes virements épargne en font partie).
 	</p>
 </main>
 
 <style>
 	.period {
 		margin: -4px 0 0;
+	}
+	.kakeibo-notes {
+		margin-top: 14px;
+		padding: 14px 16px;
+		border-radius: 16px;
+		background: var(--soft);
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	.kn-k {
+		display: block;
+		font-size: 11.5px;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		color: var(--muted);
+	}
+	.kn-v {
+		margin: 3px 0 0;
+		font-size: 14px;
+		line-height: 1.45;
+		color: var(--ink);
 	}
 	.saved {
 		color: var(--accent);

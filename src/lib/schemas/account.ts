@@ -9,9 +9,7 @@ export const accountSchema = z.object({
 		.min(1, 'Le nom du compte est requis')
 		.max(100, 'Le nom ne peut pas dépasser 100 caractères')
 		.transform((val) => val.trim()),
-	balance: z
-		.number()
-		.finite('Le solde doit être un nombre valide'),
+	balance: z.number().finite('Le solde doit être un nombre valide'),
 	account_type: z.string().optional().nullable(),
 	iban: z
 		.string()

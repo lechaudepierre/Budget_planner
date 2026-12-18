@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { Database } from '$lib/types/database';
+import type { Database, KakeiboPillar } from '$lib/types/database';
 import type { IconName } from '$lib/components/ui/Icon.svelte';
 import { categoryIcon } from '$lib/config/icons';
+import { inferIsSavings, resolvePillar } from '$lib/config/kakeibo';
 import { loadCategories, type CategoryRow } from './month';
 
 type Supabase = SupabaseClient<Database>;
@@ -11,6 +12,7 @@ export interface ArchiveLine {
 	id: string;
 	name: string;
 	icon: IconName;
+	pillar?: KakeiboPillar;
 	planned: number;
 	actual: number;
 }
@@ -22,18 +24,24 @@ export interface MonthArchive {
 	startDate: string;
 	endDate: string;
 	income: number;
+	intention: string | null;
+	reflection: string | null;
+	savingsGoal: number | null;
 	fixed: ArchiveLine[];
+	savingsTransfers: ArchiveLine[];
 	exceptional: ArchiveLine[];
 	envelopes: ArchiveLine[];
 	totals: {
-		/** Fixed costs actually ticked (unticked ones did not happen) */
+		/** True fixed costs actually ticked (unticked ones did not happen; excludes savings transfers) */
 		fixed: number;
+		/** Recurring savings transfers actually ticked */
+		savingsTransfers: number;
 		exceptional: number;
 		budget: number;
 		spent: number;
 		/** What the month planned: income − fixed − exceptional − envelope budgets */
 		plannedSavings: number;
-		/** What really stayed: income − everything actually paid */
+		/** What really stayed (including savings transfers!): income − true fixed − exceptional − envelopes spent */
 		realSavings: number;
 	};
 }
@@ -44,6 +52,9 @@ type BudgetRow = {
 	income: number;
 	start_date: string;
 	end_date: string | null;
+	intention: string | null;
+	reflection: string | null;
+	savings_goal: number | null;
 };
 
 /** Closed periods, newest first. With `id`, only that one (empty when it is not a closed period of the user). */
@@ -54,7 +65,7 @@ export async function loadArchives(
 ): Promise<MonthArchive[]> {
 	let query = supabase
 		.from('monthly_budgets')
-		.select('id, month, income, start_date, end_date')
+		.select('id, month, income, start_date, end_date, intention, reflection, savings_goal')
 		.eq('user_id', userId)
 		.eq('is_archived', true)
 		.order('start_date', { ascending: false });
@@ -94,23 +105,31 @@ export async function loadArchives(
 			if (!e.category_id || e.date < b.start_date || e.date > b.end_date) continue;
 			actual.set(e.category_id, (actual.get(e.category_id) ?? 0) + Number(e.amount));
 		}
-		const lines = (type: CategoryRow['type']): ArchiveLine[] =>
-			categories
-				.filter((c) => c.type === type && ((planned.get(c.id) ?? 0) > 0 || actual.has(c.id)))
-				.map((c) => ({
-					id: c.id,
-					name: c.name,
-					icon: categoryIcon(c.icon, c.name),
-					planned: planned.get(c.id) ?? 0,
-					actual: actual.get(c.id) ?? 0
-				}));
-		const fixed = lines('fixed');
-		const exceptional = lines('exceptional');
-		const envelopes = lines('variable');
+		const toLine = (c: CategoryRow): ArchiveLine => ({
+			id: c.id,
+			name: c.name,
+			icon: categoryIcon(c.icon, c.name),
+			pillar: c.type === 'variable' ? resolvePillar(c.pillar, c.name) : undefined,
+			planned: planned.get(c.id) ?? 0,
+			actual: actual.get(c.id) ?? 0
+		});
+		const hasActivity = (c: CategoryRow) => (planned.get(c.id) ?? 0) > 0 || actual.has(c.id);
+
+		const allFixed = categories.filter((c) => c.type === 'fixed' && hasActivity(c));
+		const fixed = allFixed.filter((c) => !(c.is_savings ?? inferIsSavings(c.name))).map(toLine);
+		const savingsTransfers = allFixed
+			.filter((c) => c.is_savings ?? inferIsSavings(c.name))
+			.map(toLine);
+		const exceptional = categories
+			.filter((c) => c.type === 'exceptional' && hasActivity(c))
+			.map(toLine);
+		const envelopes = categories.filter((c) => c.type === 'variable' && hasActivity(c)).map(toLine);
+
 		const sum = (l: ArchiveLine[], k: 'planned' | 'actual') => l.reduce((s, x) => s + x[k], 0);
 		const income = Number(b.income);
 		const totals = {
 			fixed: sum(fixed, 'actual'),
+			savingsTransfers: sum(savingsTransfers, 'actual'),
 			exceptional: sum(exceptional, 'actual'),
 			budget: sum(envelopes, 'planned'),
 			spent: sum(envelopes, 'actual'),
@@ -125,7 +144,11 @@ export async function loadArchives(
 			startDate: b.start_date,
 			endDate: b.end_date,
 			income,
+			intention: b.intention ?? null,
+			reflection: b.reflection ?? null,
+			savingsGoal: b.savings_goal != null ? Number(b.savings_goal) : null,
 			fixed,
+			savingsTransfers,
 			exceptional,
 			envelopes,
 			totals

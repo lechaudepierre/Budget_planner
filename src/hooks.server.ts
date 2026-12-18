@@ -22,18 +22,20 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	);
 
-	// Validate the user with the Auth server (the cookie session alone is not authenticated),
-	// then keep the session object for the access token.
-	const {
-		data: { user },
-		error
-	} = await event.locals.supabase.auth.getUser();
-	const {
-		data: { session: cookieSession }
-	} = await event.locals.supabase.auth.getSession();
-	const session = user && cookieSession ? { ...cookieSession, user } : null;
+	// Webhook ingestion authenticates with a personal SHA-256 token, not a browser cookie
+	if (event.url.pathname.startsWith('/api/inbox')) {
+		event.locals.session = null;
+		event.locals.userId = null;
+		return resolve(event);
+	}
 
-	event.locals.session = session;
+	// Fast local JWT verification via WebCrypto/cached JWKS (avoids an Auth server round-trip
+	// on every single page load, cutting startup latency significantly).
+	const { data: claimsData, error } = await event.locals.supabase.auth.getClaims();
+	const userId = typeof claimsData?.claims?.sub === 'string' ? claimsData.claims.sub : null;
+
+	event.locals.userId = userId;
+	event.locals.session = null;
 
 	// Public routes that don't require authentication
 	const publicRoutes = ['/auth', '/auth/callback', '/auth/logout'];
@@ -47,12 +49,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	// Redirect unauthenticated users to login
-	if (!session && !isPublicRoute) {
+	if (!userId && !isPublicRoute) {
 		throw redirect(303, '/auth');
 	}
 
 	// Redirect authenticated users away from auth pages (except logout)
-	if (session && event.url.pathname.startsWith('/auth') && !event.url.pathname.includes('logout')) {
+	if (userId && event.url.pathname.startsWith('/auth') && !event.url.pathname.includes('logout')) {
 		throw redirect(303, '/');
 	}
 

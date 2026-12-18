@@ -7,6 +7,7 @@ export default defineConfig({
 		sveltekit(),
 		SvelteKitPWA({
 			registerType: 'autoUpdate',
+			injectRegister: 'auto',
 			manifest: {
 				name: 'Budget',
 				short_name: 'Budget',
@@ -32,7 +33,9 @@ export default defineConfig({
 				]
 			},
 			workbox: {
-				globPatterns: ['**/*.{js,css,html,ico,png,svg,webp}']
+				globPatterns: ['client/**/*.{js,css,ico,png,svg,webp,woff2}'],
+				navigateFallback: null,
+				cleanupOutdatedCaches: true
 			}
 		})
 	],

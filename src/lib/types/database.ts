@@ -3,6 +3,11 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 /** fixed = carried over every month, variable = envelope, exceptional = one-off payment of a single month */
 export type CategoryType = 'fixed' | 'variable' | 'exceptional';
 
+/** Kakeibo spending pillars for variable envelopes */
+export type KakeiboPillar = 'needs' | 'wants' | 'culture' | 'extra';
+
+export type InboxStatus = 'pending' | 'accepted' | 'dismissed';
+
 // Enum-like string unions used by the import pipeline
 export type ImportSource = 'bnp' | 'revolut';
 export type ExpenseSource = 'manual' | ImportSource;
@@ -95,6 +100,9 @@ export interface Database {
 					archived_at: string | null;
 					start_date: string;
 					end_date: string | null;
+					intention: string | null;
+					reflection: string | null;
+					savings_goal: number | null;
 					created_at: string;
 					updated_at: string;
 				};
@@ -107,6 +115,9 @@ export interface Database {
 					archived_at?: string | null;
 					start_date: string;
 					end_date?: string | null;
+					intention?: string | null;
+					reflection?: string | null;
+					savings_goal?: number | null;
 					created_at?: string;
 					updated_at?: string;
 				};
@@ -119,6 +130,9 @@ export interface Database {
 					archived_at?: string | null;
 					start_date?: string;
 					end_date?: string | null;
+					intention?: string | null;
+					reflection?: string | null;
+					savings_goal?: number | null;
 					created_at?: string;
 					updated_at?: string;
 				};
@@ -139,6 +153,8 @@ export interface Database {
 					color: string;
 					icon: string | null;
 					type: CategoryType;
+					pillar: KakeiboPillar | null;
+					is_savings: boolean;
 					sort_order: number;
 					created_at: string;
 					updated_at: string;
@@ -150,6 +166,8 @@ export interface Database {
 					color?: string;
 					icon?: string | null;
 					type?: CategoryType;
+					pillar?: KakeiboPillar | null;
+					is_savings?: boolean;
 					sort_order?: number;
 					created_at?: string;
 					updated_at?: string;
@@ -161,6 +179,8 @@ export interface Database {
 					color?: string;
 					icon?: string | null;
 					type?: CategoryType;
+					pillar?: KakeiboPillar | null;
+					is_savings?: boolean;
 					sort_order?: number;
 					created_at?: string;
 					updated_at?: string;
@@ -642,12 +662,107 @@ export interface Database {
 					}
 				];
 			};
+			inbox_transactions: {
+				Row: {
+					id: string;
+					user_id: string;
+					amount: number;
+					merchant: string;
+					card: string | null;
+					date: string;
+					source: string;
+					status: InboxStatus;
+					expense_id: string | null;
+					created_at: string;
+				};
+				Insert: {
+					id?: string;
+					user_id: string;
+					amount: number;
+					merchant?: string;
+					card?: string | null;
+					date?: string;
+					source?: string;
+					status?: InboxStatus;
+					expense_id?: string | null;
+					created_at?: string;
+				};
+				Update: {
+					id?: string;
+					user_id?: string;
+					amount?: number;
+					merchant?: string;
+					card?: string | null;
+					date?: string;
+					source?: string;
+					status?: InboxStatus;
+					expense_id?: string | null;
+					created_at?: string;
+				};
+				Relationships: [
+					{
+						foreignKeyName: 'inbox_transactions_user_id_fkey';
+						columns: ['user_id'];
+						referencedRelation: 'users';
+						referencedColumns: ['id'];
+					},
+					{
+						foreignKeyName: 'inbox_transactions_expense_id_fkey';
+						columns: ['expense_id'];
+						referencedRelation: 'expenses';
+						referencedColumns: ['id'];
+					}
+				];
+			};
+			user_webhook_tokens: {
+				Row: {
+					user_id: string;
+					token_hash: string;
+					created_at: string;
+					last_used_at: string | null;
+				};
+				Insert: {
+					user_id: string;
+					token_hash: string;
+					created_at?: string;
+					last_used_at?: string | null;
+				};
+				Update: {
+					user_id?: string;
+					token_hash?: string;
+					created_at?: string;
+					last_used_at?: string | null;
+				};
+				Relationships: [
+					{
+						foreignKeyName: 'user_webhook_tokens_user_id_fkey';
+						columns: ['user_id'];
+						referencedRelation: 'users';
+						referencedColumns: ['id'];
+					}
+				];
+			};
 		};
 		Views: {
 			[_ in never]: never;
 		};
 		Functions: {
-			[_ in never]: never;
+			get_month_snapshot: {
+				Args: {
+					p_today?: string;
+				};
+				Returns: Json;
+			};
+			ingest_apple_pay_transaction: {
+				Args: {
+					p_token_hash: string;
+					p_amount: number;
+					p_merchant?: string;
+					p_card?: string | null;
+					p_date?: string;
+				};
+				Returns: string;
+			};
 		};
 		Enums: {
 			[_ in never]: never;

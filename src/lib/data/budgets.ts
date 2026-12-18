@@ -372,14 +372,18 @@ export async function createCategory(
 	name: string,
 	color: string,
 	type: CategoryType = 'variable',
-	icon: string | null = null
+	icon: string | null = null,
+	opts: { pillar?: 'needs' | 'wants' | 'culture' | 'extra' | null; is_savings?: boolean } = {}
 ): Promise<{
 	data: BudgetCategory | null;
 	error: PostgrestError | null;
 }> {
-	const { data: userData } = await supabase.auth.getUser();
+	const {
+		data: { session }
+	} = await supabase.auth.getSession();
+	const userId = session?.user.id;
 
-	if (!userData.user) {
+	if (!userId) {
 		return {
 			data: null,
 			error: {
@@ -401,11 +405,13 @@ export async function createCategory(
 	const nextOrder = existing && existing.length > 0 ? existing[0].sort_order + 1 : 0;
 
 	const categoryData: BudgetCategoryInsert = {
-		user_id: userData.user.id,
+		user_id: userId,
 		name,
 		color,
 		icon,
 		type,
+		pillar: type === 'variable' ? (opts.pillar ?? null) : null,
+		is_savings: type === 'fixed' ? Boolean(opts.is_savings) : false,
 		sort_order: nextOrder
 	};
 
@@ -423,7 +429,14 @@ export async function createCategory(
  */
 export async function updateCategory(
 	id: string,
-	updates: { name?: string; color?: string; icon?: string | null; type?: CategoryType }
+	updates: {
+		name?: string;
+		color?: string;
+		icon?: string | null;
+		type?: CategoryType;
+		pillar?: 'needs' | 'wants' | 'culture' | 'extra' | null;
+		is_savings?: boolean;
+	}
 ): Promise<{
 	data: BudgetCategory | null;
 	error: PostgrestError | null;

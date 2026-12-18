@@ -8,7 +8,9 @@
 	import { eur } from '$lib/utils/currency';
 	import { signed } from '$lib/utils/tone';
 	import { dayLabel, isoDaysAgo } from '$lib/utils/month';
-	import type { MonthData } from '$lib/server/month';
+	import type { MonthData } from '$lib/month/snapshot';
+	import type { KakeiboPillar } from '$lib/types/database';
+	import { KAKEIBO_PILLARS, inferPillar } from '$lib/config/kakeibo';
 	import * as api from '$lib/data/month';
 	import { pendingExpenses, type PendingExpense } from '$lib/stores/pending';
 	import { PICKABLE_ICONS, iconFor } from '$lib/config/icons';
@@ -17,7 +19,7 @@
 
 	// ---------- Local state of the open sheet ----------
 	let req = $state<SheetRequest | null>(null);
-	let visible = $state(false); // drives the slide animation
+	let visible = $state(false);
 	let digits = $state('');
 	let sub = $state<'add' | 'fix'>('add');
 	let dateMode = $state<0 | 1 | 2 | 'other'>(0);
@@ -27,17 +29,13 @@
 	let name = $state('');
 	let nameOpen = $state(false);
 	let pickedIcon = $state<IconName | null>(null);
+	let pickedPillar = $state<KakeiboPillar | null>(null);
+	let pickedIsSavings = $state(false);
 	let busy = $state(false);
 	let noteEl = $state<HTMLInputElement | null>(null);
 	let nameEl = $state<HTMLInputElement | null>(null);
 
 	const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', ',', '0', 'back'] as const;
-
-	const CREATE_HEAD = {
-		fixed: { title: 'Nouveau coût fixe', sub: 'Loyer, abonnement, assurance…' },
-		exceptional: { title: 'Dépense exceptionnelle', sub: 'Payée une fois, comptée ce mois-ci' },
-		variable: { title: 'Nouvelle enveloppe', sub: 'Courses, sorties, loisirs…' }
-	};
 
 	// ---------- Derived context ----------
 	const envelope = $derived.by(() => {
@@ -57,23 +55,56 @@
 				title: 'Salaire',
 				sub: 'Revenu net du mois',
 				value: month.income,
-				deletable: false
+				deletable: false,
+				pillar: null as KakeiboPillar | null,
+				isSavings: false
 			};
-		if (r.kind === 'fixed' || r.kind === 'exceptional') {
-			const f = (r.kind === 'fixed' ? month.fixed : month.exceptional).find((x) => x.id === r.id);
+		if (r.kind === 'savings_goal')
+			return {
+				icon: 'piggy' as IconName,
+				title: 'Objectif d’épargne',
+				sub: 'Combien tu aimerais mettre de côté ce mois',
+				value: month.kakeibo.savingsGoal ?? 0,
+				deletable: false,
+				pillar: null as KakeiboPillar | null,
+				isSavings: false
+			};
+		if (r.kind === 'fixed' || r.kind === 'savings' || r.kind === 'exceptional') {
+			const source =
+				r.kind === 'fixed'
+					? month.fixed
+					: r.kind === 'savings'
+						? month.savingsTransfers
+						: month.exceptional;
+			const f = source.find((x) => x.id === r.id);
 			return f
 				? {
 						icon: f.icon,
 						title: f.name,
-						sub: r.kind === 'fixed' ? 'Coût fixe mensuel' : 'Dépense exceptionnelle du mois',
+						sub:
+							r.kind === 'savings'
+								? 'Virement épargne mensuel'
+								: r.kind === 'fixed'
+									? 'Coût fixe mensuel'
+									: 'Dépense exceptionnelle du mois',
 						value: f.amount,
-						deletable: true
+						deletable: true,
+						pillar: null as KakeiboPillar | null,
+						isSavings: r.kind === 'savings'
 					}
 				: null;
 		}
 		const c = month.envelopes.find((x) => x.id === r.id);
 		return c
-			? { icon: c.icon, title: c.name, sub: 'Enveloppe du mois', value: c.budget, deletable: true }
+			? {
+					icon: c.icon,
+					title: c.name,
+					sub: 'Enveloppe du mois',
+					value: c.budget,
+					deletable: true,
+					pillar: c.pillar,
+					isSavings: false
+				}
 			: null;
 	});
 
@@ -84,7 +115,6 @@
 		const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 		return grouped + (dec !== undefined ? ',' + dec : '') + ' €';
 	});
-	// Never date an expense before the period starts (fresh start on a future salary day)
 	const date = $derived.by(() => {
 		const d = dateMode === 'other' ? customDate : isoDaysAgo(dateMode);
 		return d < month.period.startDate ? month.period.startDate : d;
@@ -99,6 +129,13 @@
 					: dayLabel(date)
 	);
 
+	const effectivePillar = $derived.by((): KakeiboPillar => {
+		if (pickedPillar) return pickedPillar;
+		if (req?.mode === 'value' && valueTarget?.pillar) return valueTarget.pillar;
+		if (req?.mode === 'create' && req.defaultPillar) return req.defaultPillar;
+		return name.trim() ? inferPillar(name) : 'needs';
+	});
+
 	const head = $derived.by((): { icon: IconName; title: string; sub: string; dashed?: boolean } => {
 		if (req?.mode === 'add' && envelope)
 			return {
@@ -110,12 +147,36 @@
 			return { icon: expense.icon, title: expense.categoryName, sub: dayLabel(expense.date) };
 		if (req?.mode === 'value' && valueTarget)
 			return pickedIcon ? { ...valueTarget, icon: pickedIcon } : valueTarget;
-		if (req?.mode === 'create')
+		if (req?.mode === 'create') {
+			const title =
+				req.type === 'fixed' && pickedIsSavings
+					? 'Nouveau virement épargne'
+					: req.type === 'fixed'
+						? 'Nouveau coût fixe'
+						: req.type === 'exceptional'
+							? 'Dépense exceptionnelle'
+							: 'Nouvelle enveloppe';
+			const subText =
+				req.type === 'fixed' && pickedIsSavings
+					? 'Compté dans ton épargne chaque mois'
+					: req.type === 'fixed'
+						? 'Loyer, abonnement, assurance…'
+						: req.type === 'exceptional'
+							? 'Payée une fois, hors budget quotidien'
+							: 'Courses, sorties, sport, imprévus…';
 			return {
-				icon: pickedIcon ?? (name.trim() ? iconFor(name) : 'plus'),
-				...CREATE_HEAD[req.type],
+				icon:
+					pickedIcon ??
+					(name.trim()
+						? iconFor(name)
+						: req.type === 'fixed' && pickedIsSavings
+							? 'piggy'
+							: 'plus'),
+				title,
+				sub: subText,
 				dashed: !pickedIcon && !name.trim()
 			};
+		}
 		return { icon: 'dots', title: '', sub: '' };
 	});
 
@@ -124,6 +185,11 @@
 			const left = envelope.budget - envelope.spent;
 			if (sub === 'add') {
 				const after = left - amount;
+				if (envelope.pillar === 'extra') {
+					return amount
+						? { text: `Extra (hors quotidien) · restera ${signed(after, eur)}`, over: false }
+						: { text: 'Extra · séparé de ton budget quotidien', over: false };
+				}
 				return amount
 					? { text: `Il restera ${signed(after, eur)}`, over: after < 0 }
 					: { text: `Reste ${signed(left, eur)}`, over: false };
@@ -140,6 +206,14 @@
 	const showRename = $derived(req?.mode === 'value' && !!valueTarget?.deletable);
 	const showName = $derived(req?.mode === 'create' || (showRename && nameOpen));
 	const showIcons = $derived(req?.mode === 'create' || showRename);
+	const showPillars = $derived(
+		(req?.mode === 'create' && req.type === 'variable') ||
+			(req?.mode === 'value' && req.kind === 'envelope')
+	);
+	const showSavingsToggle = $derived(
+		(req?.mode === 'create' && req.type === 'fixed') ||
+			(req?.mode === 'value' && (req.kind === 'fixed' || req.kind === 'savings'))
+	);
 
 	const ctaLabel = $derived.by(() => {
 		if (req?.mode === 'add') {
@@ -154,9 +228,13 @@
 		if (req?.mode === 'add') return sub === 'add' ? !amount : !digits;
 		if (req?.mode === 'edit') return !amount;
 		if (req?.mode === 'create') return !name.trim();
-		// Monthly amount: also saveable when only the icon or the name changed
+		if (req?.mode === 'value' && req.kind === 'savings_goal') return false;
 		const lookChanged =
-			showRename && (!!pickedIcon || (!!name.trim() && name.trim() !== valueTarget?.title));
+			showRename &&
+			(!!pickedIcon ||
+				(!!name.trim() && name.trim() !== valueTarget?.title) ||
+				(showPillars && pickedPillar !== null && pickedPillar !== valueTarget?.pillar) ||
+				(showSavingsToggle && pickedIsSavings !== Boolean(valueTarget?.isSavings)));
 		return !digits && !lookChanged;
 	});
 
@@ -180,6 +258,8 @@
 		name = '';
 		nameOpen = false;
 		pickedIcon = null;
+		pickedPillar = r.mode === 'create' ? (r.defaultPillar ?? null) : null;
+		pickedIsSavings = r.mode === 'create' ? Boolean(r.isSavings) : false;
 		busy = false;
 
 		if (r.mode === 'edit') {
@@ -198,12 +278,12 @@
 		} else if (r.mode === 'value' && valueTarget) {
 			digits = valueTarget.value ? String(valueTarget.value).replace('.', ',') : '';
 			name = valueTarget.title;
+			pickedPillar = valueTarget.pillar;
+			pickedIsSavings = valueTarget.isSavings;
 		}
 
 		requestAnimationFrame(() => {
 			visible = true;
-			// Only with a real keyboard: on a phone, focusing pops the system keyboard over the
-			// numpad while the sheet slides up (a flash). There, the name field is one tap away.
 			if (r.mode === 'create' && matchMedia('(hover: hover) and (pointer: fine)').matches)
 				void tick().then(() => nameEl?.focus());
 		});
@@ -240,7 +320,6 @@
 		if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
 			if (ev.key === 'Enter') {
 				ev.preventDefault();
-				// Name typed, amount still to come: "OK" closes the keyboard and reveals the numpad
 				if (req.mode === 'create' && !digits) target.blur();
 				else void submit();
 			}
@@ -299,10 +378,6 @@
 		});
 	}
 
-	/**
-	 * New expense: shown at once (pending), saved in the background, then confirmed by the reload.
-	 * Undo works even while the save is still running.
-	 */
 	async function addNow(input: Omit<PendingExpense, 'key'>, message: string) {
 		const key = `pending:${crypto.randomUUID()}`;
 		const drop = () => pendingExpenses.update((l) => l.filter((p) => p.key !== key));
@@ -369,13 +444,28 @@
 			const r = req;
 			const value = amount;
 			const newName = name.trim();
+			const targetPillar = pickedPillar;
+			const targetIsSavings = pickedIsSavings;
 			await run(
 				async () => {
 					if (r.kind === 'income') return api.setIncome(month, value);
+					if (r.kind === 'savings_goal') return api.setSavingsGoal(month, value > 0 ? value : null);
 					const id = r.id as string;
-					const look: { name?: string; icon?: string } = {};
+					const look: {
+						name?: string;
+						icon?: string;
+						pillar?: KakeiboPillar;
+						is_savings?: boolean;
+					} = {};
 					if (newName && newName !== valueTarget?.title) look.name = newName;
 					if (pickedIcon && pickedIcon !== valueTarget?.icon) look.icon = pickedIcon;
+					if (r.kind === 'envelope' && targetPillar && targetPillar !== valueTarget?.pillar)
+						look.pillar = targetPillar;
+					if (
+						(r.kind === 'fixed' || r.kind === 'savings') &&
+						targetIsSavings !== Boolean(valueTarget?.isSavings)
+					)
+						look.is_savings = targetIsSavings;
 					if (Object.keys(look).length) {
 						const changed = await api.updateCategoryLook(id, look);
 						if (changed.error) return changed;
@@ -393,8 +483,10 @@
 			const value = amount;
 			const newName = name.trim();
 			const icon = pickedIcon;
+			const pillar = r.type === 'variable' ? effectivePillar : null;
+			const isSavings = r.type === 'fixed' ? pickedIsSavings : false;
 			await run(
-				() => api.addCategory(month, r.type, newName, value, icon),
+				() => api.addCategory(month, r.type, newName, value, icon, { pillar, isSavings }),
 				`${newName} créé`,
 				false
 			);
@@ -475,6 +567,22 @@
 			</div>
 		{/if}
 
+		{#if showPillars}
+			<div class="pillars" role="radiogroup" aria-label="Pilier Kakeibo">
+				{#each KAKEIBO_PILLARS as p (p.key)}
+					<button
+						type="button"
+						class="pillar-btn"
+						role="radio"
+						aria-checked={effectivePillar === p.key}
+						onclick={() => (pickedPillar = p.key)}
+					>
+						{p.shortLabel}
+					</button>
+				{/each}
+			</div>
+		{/if}
+
 		{#if showIcons}
 			<div class="icons" role="radiogroup" aria-label="Icône">
 				{#each PICKABLE_ICONS as ic (ic)}
@@ -533,12 +641,26 @@
 					/>
 				</div>
 			{/if}
-		{:else if showRename}
+		{:else if showRename || showSavingsToggle}
 			<div class="chips">
-				<button type="button" class="chip" class:on={nameOpen} onclick={toggleName}>
-					<Icon name="pencil" size={14} strokeWidth={2} />
-					<span>Renommer</span>
-				</button>
+				{#if showRename}
+					<button type="button" class="chip" class:on={nameOpen} onclick={toggleName}>
+						<Icon name="pencil" size={14} strokeWidth={2} />
+						<span>Renommer</span>
+					</button>
+				{/if}
+				{#if showSavingsToggle}
+					<button
+						type="button"
+						class="chip"
+						class:on={pickedIsSavings}
+						aria-pressed={pickedIsSavings}
+						onclick={() => (pickedIsSavings = !pickedIsSavings)}
+					>
+						<Icon name="piggy" size={14} strokeWidth={2} />
+						<span>Virement épargne</span>
+					</button>
+				{/if}
 			</div>
 		{/if}
 
@@ -569,9 +691,11 @@
 			<button type="button" class="danger" onclick={remove} disabled={busy}>
 				Supprimer {req.mode === 'value' && req.kind === 'fixed'
 					? 'ce coût fixe'
-					: req.mode === 'value' && req.kind === 'exceptional'
-						? 'cette dépense'
-						: 'cette enveloppe'}
+					: req.mode === 'value' && req.kind === 'savings'
+						? 'ce virement épargne'
+						: req.mode === 'value' && req.kind === 'exceptional'
+							? 'cette dépense'
+							: 'cette enveloppe'}
 			</button>
 		{/if}
 	</div>
@@ -671,14 +795,37 @@
 		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 	}
 
+	.pillars {
+		display: grid;
+		grid-template-columns: repeat(4, 1fr);
+		background: var(--soft);
+		border-radius: 12px;
+		padding: 3px;
+		margin-top: 12px;
+		gap: 2px;
+	}
+	.pillar-btn {
+		padding: 7px 4px;
+		border-radius: 9px;
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--muted);
+		white-space: nowrap;
+	}
+	.pillar-btn[aria-checked='true'] {
+		background: var(--sheet);
+		color: var(--ink);
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+	}
+
 	.amount {
 		text-align: center;
-		padding: 22px 0 6px;
-		font-size: 48px;
+		padding: 20px 0 6px;
+		font-size: 46px;
 		font-weight: 600;
 		letter-spacing: -0.035em;
 		line-height: 1;
-		min-height: 70px;
+		min-height: 66px;
 	}
 	.amount.empty {
 		color: var(--faint);
@@ -697,7 +844,7 @@
 		display: flex;
 		gap: 8px;
 		justify-content: center;
-		margin: 14px 0 6px;
+		margin: 12px 0 6px;
 		flex-wrap: wrap;
 	}
 	.chip {
@@ -756,7 +903,6 @@
 		border: 1px solid var(--line);
 		background: var(--bg);
 		font: inherit;
-		/* 16 px minimum: below that, iOS zooms the page in when the field gets focus */
 		font-size: 16px;
 		color: var(--ink);
 		color-scheme: inherit;
@@ -772,7 +918,7 @@
 		margin-top: 10px;
 	}
 	.key {
-		height: 54px;
+		height: 52px;
 		border-radius: 14px;
 		font-size: 24px;
 		font-weight: 500;
@@ -802,7 +948,7 @@
 		transition: opacity 0.15s;
 	}
 	.cta:disabled {
-		opacity: 0.3;
+		opacity: 0.35;
 		cursor: default;
 	}
 	.danger {
