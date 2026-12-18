@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { tick } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { sheet } from '$lib/stores/sheet';
 	import ClosePeriod from '$lib/components/ui/ClosePeriod.svelte';
@@ -11,7 +10,7 @@
 	import { pendingExpenses, hiddenInboxIds, withPending } from '$lib/stores/pending';
 	import { eur } from '$lib/utils/currency';
 	import { cap, monthName, monthLabel } from '$lib/utils/month';
-	import { applyPreviousMonthTemplate, setFixedPaid, setIntention } from '$lib/data/month';
+	import { applyPreviousMonthTemplate, setFixedPaid } from '$lib/data/month';
 	import { theme, type Theme } from '$lib/stores/theme';
 	import type { MonthFixed } from '$lib/month/snapshot';
 
@@ -36,9 +35,6 @@
 	const showCopyPrev = $derived(!!m && m.income === 0 && !!m.prevMonth);
 
 	let toggling = $state<string | null>(null);
-	let editingIntention = $state(false);
-	let intentionDraft = $state('');
-	let intentionEl = $state<HTMLInputElement | null>(null);
 	let copyingPrev = $state(false);
 
 	async function togglePaid(id: string, paid: boolean) {
@@ -48,27 +44,6 @@
 		if (res.error) toast.error(res.error);
 		else await dashboardRefresh.trigger();
 		toggling = null;
-	}
-
-	async function startIntentionEdit() {
-		if (!m) return;
-		intentionDraft = m.kakeibo.intention ?? '';
-		editingIntention = true;
-		await tick();
-		intentionEl?.focus();
-	}
-
-	async function saveIntention() {
-		if (!m) return;
-		editingIntention = false;
-		const val = intentionDraft.trim() || null;
-		if (val === m.kakeibo.intention) return;
-		const res = await setIntention(m, val);
-		if (res.error) toast.error(res.error);
-		else {
-			await dashboardRefresh.trigger();
-			toast.show(val ? 'Intention enregistrée' : 'Intention effacée');
-		}
 	}
 
 	async function copyPrev() {
@@ -137,40 +112,6 @@
 			>
 		</div>
 
-		<!-- Kakeibo Intention -->
-		<div class="section-h">
-			<h2>Intention Kakeibo</h2>
-			<span>Cap du mois</span>
-		</div>
-		{#if editingIntention}
-			<form
-				class="intention-box"
-				onsubmit={(e) => {
-					e.preventDefault();
-					void saveIntention();
-				}}
-			>
-				<input
-					bind:this={intentionEl}
-					bind:value={intentionDraft}
-					class="intention-input"
-					type="text"
-					maxlength="120"
-					placeholder="Ex. Limiter les livraisons, garder ma marge d’épargne…"
-					onblur={saveIntention}
-				/>
-			</form>
-		{:else}
-			<button type="button" class="intention-pill" onclick={startIntentionEdit}>
-				<span class:muted={!m.kakeibo.intention}>
-					{m.kakeibo.intention
-						? `« ${m.kakeibo.intention} »`
-						: 'Écrire une courte intention pour ce mois…'}
-				</span>
-				<Icon name="pencil" size={14} strokeWidth={2} />
-			</button>
-		{/if}
-
 		<!-- Revenus -->
 		<div class="section-h">
 			<h2>Revenus</h2>
@@ -194,7 +135,7 @@
 			</button>
 		</div>
 
-		<!-- Kakeibo Save First: Épargne mise de côté -->
+		<!-- Épargne d'abord -->
 		<div class="section-h">
 			<h2>Épargne d’abord</h2>
 			{#if m.savingsTransfers.length > 0}
@@ -213,7 +154,7 @@
 				<span class="row-main">
 					<span class="row-name">Objectif du mois</span>
 					<span class="row-sub">
-						{savingsGoal ? 'Objectif Kakeibo fixé' : 'Facultatif · fixe un cap motivant'}
+						{savingsGoal ? 'Objectif fixé' : 'Facultatif · fixe un cap'}
 					</span>
 				</span>
 				<span class="row-end">
@@ -261,10 +202,10 @@
 		</div>
 		<div class="total-line"><span>Total fixes</span><b class="num">{eur(m.totals.fixed)}</b></div>
 
-		<!-- Enveloppes par pilier Kakeibo -->
+		<!-- Enveloppes par pilier -->
 		<div class="section-h">
 			<h2>Enveloppes</h2>
-			<span>Par pilier Kakeibo</span>
+			<span>Budget du mois</span>
 		</div>
 		{#each m.kakeibo.pillars.filter((p) => p.envelopes.length > 0) as p (p.key)}
 			<div class="pillar-subh">
@@ -351,10 +292,8 @@
 
 		<ClosePeriod month={m} class="btn-ghost" />
 		<p class="footer-note">
-			C'est ton salaire qui termine le mois : le jour où il arrive, fais ton bilan Kakeibo et
-			clôture {name}. Tes coûts fixes et virements épargne suivent automatiquement en {monthLabel(
-				m.period.nextMonth
-			)}.
+			C'est ton salaire qui termine le mois : le jour où il arrive, clôture {name}. Tes coûts fixes
+			et virements épargne suivent automatiquement en {monthLabel(m.period.nextMonth)}.
 		</p>
 
 		<ApplePaySetup hasWebhookToken={m.hasWebhookToken} />
@@ -383,40 +322,6 @@
 </main>
 
 <style>
-	.intention-pill {
-		width: 100%;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		padding: 12px 14px;
-		border-radius: 14px;
-		background: var(--soft);
-		text-align: left;
-		font-size: 14px;
-		color: var(--ink);
-		margin-top: 4px;
-	}
-	.intention-pill span.muted {
-		color: var(--muted);
-	}
-	.intention-pill :global(svg) {
-		flex: none;
-		color: var(--muted);
-	}
-	.intention-box {
-		margin-top: 4px;
-	}
-	.intention-input {
-		width: 100%;
-		padding: 11px 14px;
-		border-radius: 14px;
-		border: 1px solid var(--line);
-		background: var(--soft);
-		font: inherit;
-		font-size: 16px;
-		color: var(--ink);
-	}
 	.copy-prev {
 		font-size: 13px;
 		font-weight: 500;
@@ -430,7 +335,7 @@
 		display: flex;
 		justify-content: space-between;
 		font-size: 12px;
-		font-weight: 500;
+		font-weight: 400;
 		color: var(--muted);
 		padding: 10px 0 2px;
 	}

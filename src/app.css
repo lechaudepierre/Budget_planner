@@ -87,7 +87,7 @@
 	--color-over: var(--over);
 	--color-over-soft: var(--over-soft);
 	--color-sheet: var(--sheet);
-	--font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+	--font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* ---------------------------------------------------------------------------

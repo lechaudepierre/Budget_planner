@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { tick } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import AnimatedNumber from '$lib/components/ui/AnimatedNumber.svelte';
 	import ClosePeriod from '$lib/components/ui/ClosePeriod.svelte';
@@ -10,7 +9,7 @@
 	import { pendingExpenses, hiddenInboxIds, withPending } from '$lib/stores/pending';
 	import { dashboardRefresh } from '$lib/stores/refresh';
 	import { toast } from '$lib/stores/toast';
-	import { applyPreviousMonthTemplate, setIntention } from '$lib/data/month';
+	import { applyPreviousMonthTemplate } from '$lib/data/month';
 	import { eur } from '$lib/utils/currency';
 	import { tone, signed } from '$lib/utils/tone';
 	import { monthLabel, monthName } from '$lib/utils/month';
@@ -53,31 +52,7 @@
 	const visiblePillars = $derived(m ? m.kakeibo.pillars.filter((p) => p.envelopes.length > 0) : []);
 	const needsSetup = $derived(!!m && m.income === 0 && m.totals.budget === 0 && !!m.prevMonth);
 
-	let editingIntention = $state(false);
-	let intentionDraft = $state('');
-	let intentionEl = $state<HTMLInputElement | null>(null);
 	let applyingPrev = $state(false);
-
-	async function openIntention() {
-		if (!m) return;
-		intentionDraft = m.kakeibo.intention ?? '';
-		editingIntention = true;
-		await tick();
-		intentionEl?.focus();
-	}
-
-	async function saveIntention() {
-		if (!m) return;
-		editingIntention = false;
-		const nextVal = intentionDraft.trim() || null;
-		if (nextVal === m.kakeibo.intention) return;
-		const res = await setIntention(m, nextVal);
-		if (res.error) toast.error(res.error);
-		else {
-			await dashboardRefresh.trigger();
-			if (nextVal) toast.show('Intention du mois enregistrée');
-		}
-	}
 
 	async function copyPrevMonth() {
 		if (!m || applyingPrev) return;
@@ -123,40 +98,12 @@
 			</span>
 		</div>
 
-		{#if editingIntention}
-			<form
-				class="intention-form"
-				onsubmit={(e) => {
-					e.preventDefault();
-					void saveIntention();
-				}}
-			>
-				<input
-					bind:this={intentionEl}
-					bind:value={intentionDraft}
-					class="intention-input"
-					type="text"
-					maxlength="120"
-					placeholder="Ex. Moins de livraisons, profiter sans stress…"
-					onblur={saveIntention}
-				/>
-			</form>
-		{:else if m.kakeibo.intention}
-			<button type="button" class="intention-line" onclick={openIntention}>
-				<span>« {m.kakeibo.intention} »</span>
-			</button>
-		{:else}
-			<button type="button" class="intention-add" onclick={openIntention}>
-				+ Poser une intention pour {monthName(m.budget.month)}
-			</button>
-		{/if}
-
 		<InboxBanner month={m} />
 
 		{#if needsSetup && m.prevMonth}
 			<div class="setup-nudge">
 				<div>
-					<strong>Nouveau mois prêt</strong>
+					<span class="setup-title">Nouveau mois prêt</span>
 					<p>Reprends ton salaire et tes enveloppes de {monthName(m.prevMonth.month)} en 1 tap.</p>
 				</div>
 				<button type="button" class="setup-btn" disabled={applyingPrev} onclick={copyPrevMonth}>
@@ -281,35 +228,6 @@
 </main>
 
 <style>
-	.intention-line {
-		display: block;
-		width: 100%;
-		text-align: left;
-		padding: 4px 0 8px;
-		font-size: 13.5px;
-		font-style: italic;
-		color: var(--muted);
-	}
-	.intention-add {
-		display: inline-block;
-		padding: 2px 0 8px;
-		font-size: 12.5px;
-		color: var(--faint);
-	}
-	.intention-form {
-		padding: 2px 0 10px;
-	}
-	.intention-input {
-		width: 100%;
-		padding: 9px 12px;
-		border-radius: 12px;
-		border: 1px solid var(--line);
-		background: var(--soft);
-		font: inherit;
-		font-size: 16px;
-		color: var(--ink);
-	}
-
 	.setup-nudge {
 		display: flex;
 		align-items: center;
@@ -320,10 +238,10 @@
 		border-radius: 18px;
 		background: var(--accent-soft);
 	}
-	.setup-nudge strong {
+	.setup-title {
 		display: block;
 		font-size: 14px;
-		font-weight: 600;
+		font-weight: 500;
 		color: var(--ink);
 	}
 	.setup-nudge p {
@@ -338,11 +256,11 @@
 		background: var(--ink);
 		color: var(--bg);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: 500;
 	}
 
 	.hero {
-		padding: 6px 0 20px;
+		padding: 10px 0 22px;
 	}
 	.hero-top {
 		display: flex;
@@ -397,7 +315,7 @@
 		height: 4px;
 		border-radius: 2px;
 		background: var(--line);
-		margin-top: 16px;
+		margin-top: 18px;
 		overflow: visible;
 	}
 	.track-fill {
@@ -439,7 +357,7 @@
 		background: var(--soft);
 		border-radius: 18px;
 		padding: 4px 6px;
-		margin: 0 0 8px;
+		margin: 0 0 10px;
 	}
 	.stat {
 		display: block;
@@ -475,7 +393,7 @@
 	.stat-v {
 		display: block;
 		font-size: 15px;
-		font-weight: 600;
+		font-weight: 500;
 		margin-top: 2px;
 		white-space: nowrap;
 		overflow: hidden;
@@ -506,7 +424,7 @@
 		background: var(--ink);
 		color: var(--bg);
 		font-size: 13px;
-		font-weight: 600;
+		font-weight: 500;
 		white-space: nowrap;
 	}
 	.link {

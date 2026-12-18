@@ -144,7 +144,7 @@
 	}
 	.inbox-badge {
 		font-size: 11.5px;
-		font-weight: 600;
+		font-weight: 500;
 		letter-spacing: 0.05em;
 		text-transform: uppercase;
 		color: var(--accent);
@@ -168,8 +168,8 @@
 		margin-top: 6px;
 	}
 	.inbox-merchant {
-		font-size: 16px;
-		font-weight: 600;
+		font-size: 15.5px;
+		font-weight: 500;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;

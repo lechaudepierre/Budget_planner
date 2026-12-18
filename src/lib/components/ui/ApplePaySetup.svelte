@@ -127,19 +127,16 @@
 
 			<ol class="steps">
 				<li>
-					Sur iPhone, ouvre <b>Raccourcis</b> → onglet <b>Automatisation</b> → <b>+</b> →
-					<b>Transaction</b> (Apple Wallet).
+					Ouvre <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Transaction</b>.
 				</li>
 				<li>
-					Sélectionne ta carte, coche <b>Exécuter immédiatement</b>, puis
-					<b>Nouvelle automatisation</b>.
+					Choisis ta carte, sélectionne <b>Run Immediately</b>, puis <b>New Blank Automation</b>.
 				</li>
 				<li>
-					Ajoute <b>Obtenir le contenu de l’URL</b>, colle ton lien, choisis méthode <b>POST</b>,
-					corps <b>JSON</b> avec :
+					Ajoute <b>Get Contents of URL</b>, colle le lien, choisis <b>POST</b> et <b>JSON</b> avec
+					:
 					<div class="fields">
-						<code>amount</code> → Montant · <code>merchant</code> → Commerçant · <code>date</code> → Date
-						actuelle
+						<code>amount</code> → Shortcut Input (Amount) · <code>merchant</code> → Shortcut Input (Merchant)
 					</div>
 				</li>
 			</ol>
@@ -259,6 +256,6 @@
 	}
 	.fields code {
 		color: var(--ink);
-		font-weight: 600;
+		font-weight: 500;
 	}
 </style>
