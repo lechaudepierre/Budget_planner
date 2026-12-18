@@ -19,6 +19,7 @@ export async function createExpense(data: {
 	category_id: string;
 	account_id?: string | null;
 	amount: number;
+	bank_amount?: number | null;
 	description?: string | null;
 	date: string;
 }): Promise<{ data: Expense | null; error: Error | null }> {
@@ -34,6 +35,7 @@ export async function createExpense(data: {
 			category_id: data.category_id,
 			account_id: data.account_id || null,
 			amount: data.amount,
+			bank_amount: data.bank_amount ?? null,
 			description: data.description || null,
 			date: data.date
 		})
@@ -42,7 +44,7 @@ export async function createExpense(data: {
 
 	// Keep the account balance in step, in the background (no screen shows it, so nobody waits for it)
 	if (expense && data.account_id) {
-		void updateAccountBalance(data.account_id, -data.amount);
+		void updateAccountBalance(data.account_id, -(data.bank_amount ?? data.amount));
 	}
 
 	return { data: expense, error };

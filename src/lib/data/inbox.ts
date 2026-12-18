@@ -18,15 +18,24 @@ async function currentUserId(): Promise<string | null> {
 export async function acceptInboxItem(
 	month: MonthData,
 	item: InboxItem,
-	categoryId: string
+	categoryId: string,
+	opts: { shareAmount?: number; shareLabel?: string | null } = {}
 ): Promise<Result> {
 	const clampedDate = item.date < month.period.startDate ? month.period.startDate : item.date;
-	const note = item.merchant.trim() || 'Apple Pay';
+	const baseNote = item.merchant.trim() || 'Apple Pay';
+	const shareAmount =
+		opts.shareAmount && opts.shareAmount > 0
+			? Math.round(opts.shareAmount * 100) / 100
+			: Math.round(item.amount * 100) / 100;
+	const fullAmount = Math.round(item.amount * 100) / 100;
+	const isSplit = Math.abs(shareAmount - fullAmount) >= 0.01;
+	const note = isSplit && opts.shareLabel ? `${baseNote} (${opts.shareLabel})` : baseNote;
 
 	const { data: expense, error: expError } = await createExpense({
 		category_id: categoryId,
 		account_id: month.defaultAccountId,
-		amount: Math.round(item.amount * 100) / 100,
+		amount: shareAmount,
+		bank_amount: isSplit ? fullAmount : null,
 		description: note,
 		date: clampedDate
 	});
