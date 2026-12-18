@@ -79,7 +79,7 @@
 		aria-labelledby="close-title"
 	>
 		<div class="grab"></div>
-		<p class="eyebrow">Bilan Kakeibo</p>
+		<p class="eyebrow">Bilan du mois</p>
 		<h2 id="close-title">Clôturer {name}</h2>
 
 		<div class="recap" class:neg={estimatedRealSavings < 0}>
@@ -108,11 +108,11 @@
 			</div>
 		{/if}
 
-		<label class="reflect-label" for="kakeibo-reflection">
+		<label class="reflect-label" for="month-reflection">
 			Qu’est-ce qui t’a fait plaisir, ou que voudrais-tu ajuster en {next} ?
 		</label>
 		<textarea
-			id="kakeibo-reflection"
+			id="month-reflection"
 			class="reflect-input"
 			rows="2"
 			maxlength="400"

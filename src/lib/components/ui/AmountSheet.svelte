@@ -568,7 +568,7 @@
 		{/if}
 
 		{#if showPillars}
-			<div class="pillars" role="radiogroup" aria-label="Pilier Kakeibo">
+			<div class="pillars" role="radiogroup" aria-label="Catégorie">
 				{#each KAKEIBO_PILLARS as p (p.key)}
 					<button
 						type="button"

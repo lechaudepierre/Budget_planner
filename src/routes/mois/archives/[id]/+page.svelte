@@ -57,16 +57,16 @@
 	</div>
 
 	{#if a.intention || a.reflection}
-		<div class="kakeibo-notes">
+		<div class="month-notes">
 			{#if a.intention}
 				<div class="kn-block">
-					<span class="kn-k">Intention du mois</span>
+					<span class="kn-k">Note du mois</span>
 					<p class="kn-v">« {a.intention} »</p>
 				</div>
 			{/if}
 			{#if a.reflection}
 				<div class="kn-block">
-					<span class="kn-k">Bilan Kakeibo</span>
+					<span class="kn-k">Note de fin de mois</span>
 					<p class="kn-v">{a.reflection}</p>
 				</div>
 			{/if}
@@ -159,7 +159,7 @@
 	.period {
 		margin: -4px 0 0;
 	}
-	.kakeibo-notes {
+	.month-notes {
 		margin-top: 14px;
 		padding: 14px 16px;
 		border-radius: 16px;
